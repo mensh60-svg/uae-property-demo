@@ -10,6 +10,8 @@ import { publicationBlockers, type EmirateRule } from './rules';
 import { MAX, sniff, store } from './files';
 import { isLocale, type Locale } from './i18n';
 import { TENURES, TYPES } from './listings';
+import { BANDS, FUNDS, TIMES, canCollect, grade, phone as toPhone } from './leads';
+import { notifyBroker } from './notify';
 
 const s = (f: FormData, k: string, max = 200) => String(f.get(k) ?? '').trim().slice(0, max);
 const orNull = (v: string) => v || null;
@@ -74,14 +76,70 @@ export async function saveAnalysis(f: FormData) {
 }
 export async function deleteAnalysis(f: FormData) { const l = loc(f), u = await requireUser(l); await q('delete from analyses where id=$1 and user_id=$2', [id(f, 'id'), u.id]); revalidatePath(`/${l}/dashboard`); }
 
+export async function startLead(f: FormData) {
+  const l = loc(f), name = s(f, 'name', 100), tel = toPhone(s(f, 'phone', 40)), email = s(f, 'email').toLowerCase(), code = (k: string) => orNull(s(f, k, 60).replace(/[^\w-]/g, ''));
+  const a = { goal: s(f, 'goal'), budget_band: s(f, 'budget'), timeline: s(f, 'timeline'), funding: s(f, 'funding') }, src = code('ref'), camp = code('campaign');
+  // Keep the campaign in the address so a corrected form is still credited to it.
+  const back = (e: string): never => redirect(`/${l}/start?${new URLSearchParams({ ...(src ? { ref: src } : {}), ...(camp ? { utm_campaign: camp } : {}), e })}#form`);
+  if (f.get('website')) redirect(`/${l}/start?ok=1`); // hidden field: only bots fill it
+  if (!tel) back('e_phone');
+  if (!name || !f.get('consent') || (email && !emailOk(email)) || !['live', 'invest'].includes(a.goal) || !(BANDS as readonly string[]).includes(a.budget_band) || !(TIMES as readonly string[]).includes(a.timeline) || !(FUNDS as readonly string[]).includes(a.funding)) back('e_invalid');
+  if (await limited(`lead:${await ip()}`, 15)) back('e_limited');
+  const co = await one('select * from agencies where is_pilot'); if (!co || !canCollect(co as any)) back('startClosed');
+  const g = grade(a);
+  const lead = await tx(async c => {
+    await c.query('select pg_advisory_xact_lock(hashtext($1))', [tel]); // two quick taps make one client
+    const old = (await c.query("select id from leads where agency_id=$1 and phone=$2 and stage not in ('won','lost') and created_at > now() - interval '90 days' order by id limit 1", [co!.id, tel])).rows[0];
+    if (old) { // the first campaign keeps the credit
+      await c.query("insert into lead_events(lead_id,kind,body) values ($1,'again',$2)", [old.id, src]); return old.id as number;
+    }
+    const r = await c.query('insert into leads(agency_id,name,email,phone,message,source,campaign,goal,budget_band,timeline,funding,grade,consent_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,now()) returning id',
+      [co!.id, name, orNull(email), tel, orNull(s(f, 'message', 1000)), src, camp, a.goal, a.budget_band, a.timeline, a.funding, g]);
+    await c.query("insert into lead_events(lead_id,kind,body) values ($1,'created','Inquiry received')", [r.rows[0].id]); return r.rows[0].id as number;
+  });
+  await notifyBroker(lead, g); redirect(`/${l}/start?ok=1`);
+}
+export async function saveCompany(f: FormData) {
+  const l = loc(f), u = await requireUser(l, ['admin']), en = s(f, 'name_en', 120), ar = s(f, 'name_ar', 120), wa = s(f, 'whatsapp', 40), tel = wa ? toPhone(wa) : null, exp = s(f, 'permit_expires_on');
+  if (!en || !ar || (exp && !isDate(exp))) redirect(`/${l}/dashboard?e=e_invalid`);
+  if (wa && !tel) redirect(`/${l}/dashboard?e=e_phone`);
+  const v = [en, ar, orNull(s(f, 'licence_no', 60)), tel, orNull(s(f, 'permit_no', 60)), orNull(exp)];
+  await tx(async c => {
+    const r = await c.query('update agencies set name_en=$1,name_ar=$2,licence_no=$3,whatsapp=$4,campaign_permit_no=$5,campaign_permit_expires_on=$6 where is_pilot returning id', v);
+    const aid = r.rows[0]?.id ?? (await c.query("insert into agencies(name_en,name_ar,licence_no,whatsapp,campaign_permit_no,campaign_permit_expires_on,emirate,is_pilot) values ($1,$2,$3,$4,$5,$6,'dubai',true) returning id", v)).rows[0].id;
+    await audit(u.id, 'company.save', 'agency', aid, { licence: v[2], permit: v[4], expires: v[5] }, c);
+  });
+  revalidatePath(`/${l}`, 'layout');
+}
+export async function saveFee(f: FormData) {
+  const l = loc(f), u = await requireUser(l, ['admin']), lead = id(f, 'lead'), fee = s(f, 'fee'), paid = s(f, 'paid_on'), n = fee === '' ? null : Number(fee);
+  if ((n !== null && !(n >= 0 && n < 1e9)) || (paid && !isDate(paid))) redirect(`/${l}/dashboard?e=e_invalid`);
+  await tx(async c => {
+    if (!(await c.query("update leads set fee_due_aed=$2, fee_paid_on=$3 where id=$1 and stage='won' returning 1", [lead, n, orNull(paid)])).rowCount) return;
+    await c.query("insert into lead_events(lead_id,user_id,kind,body) values ($1,$2,'fee',$3)", [lead, u.id, `${n ?? 0}${paid ? ` / ${paid}` : ''}`]); // visible to the broker too
+    await audit(u.id, 'lead.fee', 'lead', lead, { fee: n, paid: orNull(paid) }, c);
+  });
+  revalidatePath(`/${l}/dashboard`);
+}
+/** Removes who the person is but keeps the anonymous result, so campaign totals stay true. */
+export async function eraseLead(f: FormData) {
+  const l = loc(f), u = await requireUser(l, ['admin']), lead = id(f, 'lead');
+  await tx(async c => {
+    await c.query("update leads set name='-', email=null, phone=null, message=null, user_id=null where id=$1", [lead]);
+    await c.query("delete from lead_events where lead_id=$1 and kind='note'", [lead]); await audit(u.id, 'lead.erase', 'lead', lead, null, c);
+  });
+  revalidatePath(`/${l}/dashboard`);
+}
+
 const STAGES = ['new', 'contacted', 'qualified', 'viewing', 'negotiation', 'won', 'lost'];
 export async function updateLead(f: FormData) {
-  const l = loc(f), u = await requireUser(l, ['broker']), stage = s(f, 'stage'), due = s(f, 'follow_up'), note = s(f, 'note', 1000), lead = id(f, 'lead');
-  if (!STAGES.includes(stage) || (due && !isDate(due))) redirect(`/${l}/dashboard?e=e_invalid`);
+  const l = loc(f), u = await requireUser(l, ['broker']), stage = s(f, 'stage'), due = s(f, 'follow_up'), note = s(f, 'note', 1000), lead = id(f, 'lead'), dealRaw = s(f, 'deal_value'), deal = dealRaw === '' ? null : Number(dealRaw);
+  if (!STAGES.includes(stage) || (due && !isDate(due)) || (deal !== null && !(deal >= 0 && deal < 1e11))) redirect(`/${l}/dashboard?e=e_invalid`);
+  if (stage === 'won' && !deal) redirect(`/${l}/dashboard?e=needDeal`);
   await tx(async c => {
     // The agency filter is the access control: a broker cannot touch another agency's lead.
     const old = (await c.query('select stage from leads where id=$1 and agency_id=$2 for update', [lead, u.agency_id])).rows[0]; if (!old) return;
-    await c.query('update leads set stage=$2, follow_up_on=$3 where id=$1', [lead, stage, orNull(due)]);
+    await c.query("update leads set stage=$2::lead_stage, follow_up_on=$3, deal_value_aed=$4, first_contact_at=case when $2 <> 'new' then coalesce(first_contact_at, now()) else first_contact_at end where id=$1", [lead, stage, orNull(due), deal]);
     if (old.stage !== stage) await c.query("insert into lead_events(lead_id,user_id,kind,body) values ($1,$2,'stage',$3)", [lead, u.id, `${old.stage} → ${stage}`]);
     if (note) await c.query("insert into lead_events(lead_id,user_id,kind,body) values ($1,$2,'note',$3)", [lead, u.id, note]);
   });

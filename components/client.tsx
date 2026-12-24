@@ -22,9 +22,9 @@ export function LangLink({ to, label }: { to: string; label: string }) {
 }
 /** Keeps ?ref=CODE for the visit so an inquiry made later is credited to whoever sent the visitor. */
 export function RefField() {
-  const q = useSearchParams(), [v, set] = useState('');
-  useEffect(() => { try { const r = q.get('ref'); if (r) sessionStorage.setItem('mz-ref', r); set(sessionStorage.getItem('mz-ref') ?? ''); } catch { /* optional */ } }, [q]);
-  return <input type="hidden" name="ref" value={v} readOnly />;
+  const q = useSearchParams(), [v, set] = useState(''), [c, setC] = useState('');
+  useEffect(() => { try { const r = q.get('ref'); if (r) sessionStorage.setItem('mz-ref', r); set(sessionStorage.getItem('mz-ref') ?? ''); const u = q.get('utm_campaign'); if (u) sessionStorage.setItem('mz-camp', u); setC(sessionStorage.getItem('mz-camp') ?? ''); } catch { /* optional */ } }, [q]);
+  return <><input type="hidden" name="ref" value={v} readOnly /><input type="hidden" name="campaign" value={c} readOnly /></>;
 }
 export type Pin = { lat: number; lng: number; n: number; title: string; href: string };
 export function MapView({ pins, label }: { pins: Pin[]; label: string }) {

@@ -18,6 +18,19 @@ Without Docker (Node 22.18+ and PostgreSQL 16):
 
 Open http://localhost:3000. Demo accounts: `buyer@example.com`, `broker@example.com`, `admin@example.com`, all with your `DEMO_PASSWORD`.
 
+## Real pilot
+
+One marketer brings clients, one licensed brokerage closes. With `DEMO_MODE=false` on an empty database there are no demo listings or accounts.
+
+1. On Render: New, Blueprint, choose this repository. `render.yaml` creates the site and a paid database, and asks for the administrator's email, name and password (12+ characters).
+2. Sign in, open Company, and enter the brokerage's licence, WhatsApp number and current advertising permit. The registration page stays shut until these are filled in and shuts again when the permit expires.
+3. Open an account for the broker.
+4. Use `/ar/start?ref=NAME` as the advert link, with a new NAME for each advert.
+
+`TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are optional and send the broker an alert with no client details. Uploaded files are not kept between deployments in this setup.
+
+    python3 tests/pilot.py http://localhost:3300    # server on an empty database, with ADMIN_* set
+
 ## Test it
 
     npm test                    # maths and publication rules

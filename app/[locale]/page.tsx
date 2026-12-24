@@ -13,10 +13,10 @@ export default async function Home({ params }: { params: Promise<{ locale: Local
         <label className="field grow"><span>{t('where')}</span><input name="q" /></label>
         <Select label={t('type')} name="type" options={[['', t('anyType')], ...TYPES.map(x => [x, t(x)] as [string, string])]} />
         <button className="btn gold">{t('search')}</button></form></div></section>
-    <section className="wrap page"><h2>{t('browseEmirate')}</h2><ul className="emirates">{em.map(e => <li key={e.code}><Link href={`/${l}/area/${e.code}`}><b>{L(e, 'name', l)}</b><span>{num(e.n, l)} {t('listings')}</span></Link></li>)}</ul>
-      <div className="head"><h2>{t('latest')}</h2><Link href={`/${l}/search`}>{t('seeAll')}</Link></div><div className="grid">{latest.rows.map(x => <Card key={x.id} x={x} l={l} />)}</div></section>
+    {latest.total > 0 && <section className="wrap page"><h2>{t('browseEmirate')}</h2><ul className="emirates">{em.map(e => <li key={e.code}><Link href={`/${l}/area/${e.code}`}><b>{L(e, 'name', l)}</b><span>{num(e.n, l)} {t('listings')}</span></Link></li>)}</ul>
+      <div className="head"><h2>{t('latest')}</h2><Link href={`/${l}/search`}>{t('seeAll')}</Link></div><div className="grid">{latest.rows.map(x => <Card key={x.id} x={x} l={l} />)}</div></section>}
     <section className="band"><div className="wrap"><div><h2>{t('runNumbers')}</h2><p>{t('runNumbersSub')}</p></div><Link className="btn gold" href={`/${l}/invest`}>{t('openCalc')}</Link></div></section>
-    <section className="wrap page"><div className="head"><h2>{t('newProjects')}</h2><Link href={`/${l}/search?completion=offplan`}>{t('seeAll')}</Link></div><div className="grid">{off.rows.map(x => <Card key={x.id} x={x} l={l} />)}</div></section></>;
+    {off.total > 0 && <section className="wrap page"><div className="head"><h2>{t('newProjects')}</h2><Link href={`/${l}/search?completion=offplan`}>{t('seeAll')}</Link></div><div className="grid">{off.rows.map(x => <Card key={x.id} x={x} l={l} />)}</div></section>}</>;
 }
 /** An invented skyline seen through a repeating arcade. It depicts no real building. */
 function Skyline() {
