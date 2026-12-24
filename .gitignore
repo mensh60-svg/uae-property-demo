@@ -1,0 +1,9 @@
+node_modules
+.next
+.next-static
+pages-out
+DEMO_LOGIN.txt
+uploads
+.env
+*.tsbuildinfo
+next-env.d.ts

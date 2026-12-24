@@ -1,0 +1,18 @@
+services:
+  db:
+    image: postgres:16
+    environment: { POSTGRES_USER: manzil, POSTGRES_PASSWORD: manzil, POSTGRES_DB: manzil }
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U manzil"], interval: 3s, retries: 20 }
+  app:
+    build: .
+    depends_on: { db: { condition: service_healthy } }
+    ports: ["3000:3000"]
+    environment:
+      DATABASE_URL: postgres://manzil:manzil@db:5432/manzil
+      SITE_URL: http://localhost:3000
+      UPLOAD_DIR: /data
+      DEMO_MODE: "true"
+      DEMO_PASSWORD: ${DEMO_PASSWORD:?set DEMO_PASSWORD, 10+ characters}
+    volumes: [uploads:/data]
+volumes: { db: {}, uploads: {} }

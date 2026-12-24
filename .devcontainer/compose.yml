@@ -1,0 +1,12 @@
+services:
+  app:
+    image: mcr.microsoft.com/devcontainers/javascript-node:22
+    command: sleep infinity
+    volumes: ["..:/workspace:cached"]
+    environment: { DATABASE_URL: "postgres://manzil:manzil@db:5432/manzil", SITE_URL: "http://localhost:3000", UPLOAD_DIR: /workspace/uploads, DEMO_MODE: "true" }
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment: { POSTGRES_USER: manzil, POSTGRES_PASSWORD: manzil, POSTGRES_DB: manzil }
+    volumes: [db:/var/lib/postgresql/data]
+volumes: { db: {} }

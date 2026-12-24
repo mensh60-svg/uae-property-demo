@@ -1,0 +1,1 @@
+export default function NotFound() { return <section className="wrap page"><h1>404</h1><p>This page does not exist, or the listing is no longer live.</p><p lang="ar" dir="rtl">هذه الصفحة غير موجودة أو أن الإعلان لم يعد منشوراً.</p><a className="btn" href="/en">Home</a></section>; }
