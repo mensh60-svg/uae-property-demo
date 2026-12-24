@@ -6,6 +6,6 @@
   "forwardPorts": [3000],
   "portsAttributes": { "3000": { "label": "Manzil", "onAutoForward": "openBrowser" } },
   "postCreateCommand": "bash .devcontainer/setup.sh",
-  "postStartCommand": "bash .devcontainer/start.sh",
+  "postAttachCommand": "curl -sf http://localhost:3000/api/health || npm start",
   "customizations": { "codespaces": { "openFiles": ["DEMO_LOGIN.txt"] } }
 }
