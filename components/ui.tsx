@@ -22,12 +22,12 @@ export const priceText = (x: Row, l: Locale) => aed(x.price_aed, l) + (x.purpose
 export function Card({ x, l }: { x: Row; l: Locale }) {
   const t = tr(l);
   return <article className="card">
-    <Link href={`/${l}/property/${x.id}`} className="card-link"><Media x={x} l={l} />
+    <Link href={`/${l}/property/${x.id}`} className="card-link"><div className="card-pic"><Media x={x} l={l} /><span className={`flag f-${x.completion}`}>{t(x.completion)}</span></div>
       <div className="card-body">
         <Badge s={x.trust} l={l} />
         <p className="price">{priceText(x, l)}</p>
-        <h3>{L(x, 'title', l)}</h3>
-        <p className="muted">{x.bedrooms !== null && <>{x.bedrooms === 0 ? t('studio') : `${t('beds')}: ${num(x.bedrooms, l)}`}<b className="dot" /></>}{num(x.size_sqft, l)} {t('sqft')}<b className="dot" />{t(x.completion)}</p>
+        <h3>{L(x, 'title', l)}</h3><p>{L(x, 'community', l)}{l === 'ar' ? '، ' : ', '}{L(x, 'emirate', l)}</p>
+        <p className="muted">{x.bedrooms !== null && <>{x.bedrooms === 0 ? t('studio') : `${t('beds')}: ${num(x.bedrooms, l)}`}<b className="dot" /></>}{num(x.size_sqft, l)} {t('sqft')}</p>
         {x.gross_yield && <p className="muted">{t('grossYield')}: <span className="p-est">{pct(x.gross_yield, l)}</span></p>}
       </div></Link>
     <div className="card-foot">{x.sponsored && <span className="tag">{t('sponsored')}</span>}{x.is_demo && <span className="tag">{t('demoTag')}</span>}<CompareButton id={x.id} label={t('compare')} on={t('remove')} /></div>

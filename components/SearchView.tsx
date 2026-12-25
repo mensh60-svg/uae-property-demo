@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Card, Field, Select, Table, Badge, priceText } from './ui';
 import { MapView, type Pin } from './client';
+import { FilterBox } from './Gallery';
 import { TENURES, TYPES, type Params } from '@/lib/constants';
 import { BASE } from '@/lib/static';
 import type { Row } from '@/lib/db';
@@ -11,21 +12,21 @@ export function SearchView({ l, p, res, em, com, dev }: { l: Locale; p: Params; 
   const t = tr(l), view = viewOf(p);
   const href = (o: Params) => `/${l}/search?${new URLSearchParams(Object.entries({ ...p, page: undefined, ...o }).filter(([, v]) => v) as unknown as [string, string][])}`;
   const any: [string, string] = ['', t('any')], opt = (a: readonly string[]) => [any, ...a.map(x => [x, t(x)] as [string, string])];
-  const more = ['community', 'baths', 'minSize', 'maxSize', 'furnished', 'developer', 'handover', 'minYield', 'tenure', 'plan'].some(k => p[k]);
+  const more = ['baths', 'minSize', 'maxSize', 'furnished', 'developer', 'handover', 'minYield', 'tenure', 'plan'].some(k => p[k]);
   const pins: Pin[] = view === 'map' ? Object.values(res.rows.reduce((m, x) => { (m[x.community_slug] ??= { lat: x.lat, lng: x.lng, n: 0, title: L(x, 'community', l), href: BASE + href({ view: 'grid', community: x.community_slug }) }).n++; return m; }, {} as Record<string, Pin>)) : [];
   return <div className="wrap page search">
-    <form className="filters" action={`${BASE}/${l}/search`}>
+    <FilterBox label={t('filters')}><form className="filters" action={`${BASE}/${l}/search`}>
       <input type="hidden" name="view" value={view} />
       <Field label={t('where')} name="q" defaultValue={p.q} />
       <Select label={t('purpose')} name="purpose" value={p.purpose} options={opt(['sale', 'rent'])} />
       <Select label={t('emirate')} name="emirate" value={p.emirate} options={[['', t('anyEmirate')], ...em.map(e => [e.code, L(e, 'name', l)] as [string, string])]} />
+      <Select label={t('community')} name="community" value={p.community} options={[any, ...com.map(c => [c.slug, L(c, 'name', l)] as [string, string])]} />
       <Select label={t('type')} name="type" value={p.type} options={opt(TYPES)} />
       <Select label={t('status')} name="completion" value={p.completion} options={opt(['ready', 'offplan'])} />
       <div className="pair"><Field label={t('minPrice')} name="min" type="number" min={0} defaultValue={p.min} /><Field label={t('maxPrice')} name="max" type="number" min={0} defaultValue={p.max} /></div>
       <Select label={t('beds')} name="beds" value={p.beds} options={[any, ...[1, 2, 3, 4, 5].map(n => [String(n), `${num(n, l)}+`] as [string, string])]} />
       <label className="check"><input type="checkbox" name="verified" value="1" defaultChecked={p.verified === '1'} />{t('onlyChecked')}</label>
       <details open={more}><summary>{t('moreFilters')}</summary>
-        <Select label={t('community')} name="community" value={p.community} options={[any, ...com.map(c => [c.slug, L(c, 'name', l)] as [string, string])]} />
         <Select label={t('baths')} name="baths" value={p.baths} options={[any, ...[1, 2, 3, 4].map(n => [String(n), `${num(n, l)}+`] as [string, string])]} />
         <div className="pair"><Field label={t('minSize')} name="minSize" type="number" min={0} defaultValue={p.minSize} /><Field label={t('maxSize')} name="maxSize" type="number" min={0} defaultValue={p.maxSize} /></div>
         <Select label={t('furnishing')} name="furnished" value={p.furnished} options={[any, ['1', t('furnished')], ['0', t('unfurnished')]]} />
@@ -36,7 +37,7 @@ export function SearchView({ l, p, res, em, com, dev }: { l: Locale; p: Params; 
         <label className="check"><input type="checkbox" name="plan" value="1" defaultChecked={p.plan === '1'} />{t('hasPlan')}</label></details>
       <Select label={t('sort')} name="sort" value={p.sort} options={['new', 'price_asc', 'price_desc', 'yield', 'ppsf'].map(s => [s, t(`s_${s}`)])} />
       <button className="btn">{t('apply')}</button><Link href={`/${l}/search`}>{t('clear')}</Link>
-    </form>
+    </form></FilterBox>
     <section><div className="head"><h1>{num(res.total, l)} {t('results')}</h1><div className="tabs">{['grid', 'list', 'map'].map(v => <Link key={v} href={href({ view: v })} aria-current={v === view ? 'true' : undefined}>{t(v)}</Link>)}</div></div>
       {!res.total ? <p className="empty">{t('none')}</p>
         : view === 'map' ? <><MapView pins={pins} label={t('map')} /><p className="muted small">{t('mapNote')}</p></>

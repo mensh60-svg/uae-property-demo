@@ -6,7 +6,7 @@ const FROM = `from listings l join communities c on c.id=l.community_id join emi
   left join developers d on d.id=l.developer_id left join listing_trust t on t.listing_id=l.id`;
 const COLS = `l.*, c.name_en community_en, c.name_ar community_ar, c.slug community_slug, c.lat, c.lng, c.emirate, e.name_en emirate_en, e.name_ar emirate_ar,
   a.name_en agency_en, a.name_ar agency_ar, a.licence_no, d.name_en developer_en, d.name_ar developer_ar, coalesce(t.status,'pending') trust,
-  (select f.id from files f where f.listing_id=l.id and f.kind='photo' order by f.created_at limit 1) photo,
+  (select f.id from files f where f.listing_id=l.id and f.kind='photo' order by f.sort, f.created_at, f.id limit 1) photo,
   case when l.purpose='sale' and l.est_annual_rent_aed is not null then l.est_annual_rent_aed/l.price_aed end gross_yield`;
 export function buildWhere(p: Params): { sql: string; args: unknown[] } {
   const w = ["l.status='live'"], args: unknown[] = [];
@@ -38,7 +38,13 @@ export async function search(p: Params, limit = PAGE) {
   return { rows, total, page, pages: Math.max(1, Math.ceil(total / limit)) };
 }
 export const byIds = (ids: number[]) => q(`select ${COLS} ${FROM} where l.id = any($1) and l.status='live' order by array_position($1, l.id)`, [ids]);
-export const getListing = (id: number): Promise<Row | undefined> => one(`select ${COLS}, e.authority_en, e.authority_ar, e.authority_url, e.permit_name, e.foreign_tenure_en, e.foreign_tenure_ar ${FROM} where l.id=$1`, [id]);
+export const getListing = (id: number): Promise<Row | undefined> => one(`select ${COLS}, e.authority_en, e.authority_ar, e.authority_url, e.permit_name, e.foreign_tenure_en, e.foreign_tenure_ar, a.whatsapp, a.is_demo agency_demo ${FROM} where l.id=$1`, [id]);
+/** Everything an agency (or, with null, the administrator) can manage, whatever its status. */
+export async function manageList(agency: number | null, tab: string, find: string) {
+  const like = `%${find.trim().replace(/[\\%_]/g, '\\$&')}%`, w = "($1::int is null or l.agency_id=$1) and (l.title_en ilike $2 or l.title_ar ilike $2 or l.property_ref ilike $2 or c.name_en ilike $2 or c.name_ar ilike $2)";
+  const [rows, n] = await Promise.all([q(`select ${COLS}, (select count(*)::int from leads x where x.listing_id=l.id) leads ${FROM} where ${w} and ($3='all' or l.status::text=$3) order by l.id desc limit 200`, [agency, like, tab]), q(`select l.status::text s, count(*)::int n ${FROM} where ${w} group by 1`, [agency, like])]);
+  return { rows, counts: Object.fromEntries(n.map(x => [x.s, x.n])) as Record<string, number> };
+}
 export const getChecks = (id: number) => q("select v.*, case when expires_on < current_date then 'expired' else status::text end effective from verifications v where listing_id=$1 order by facet", [id]);
 export const emirates = () => q("select e.*, (select count(*)::int from listings l join communities c on c.id=l.community_id where c.emirate=e.code and l.status='live') n from emirates e order by n desc, name_en");
 export const communities = () => q('select id,slug,emirate,name_en,name_ar from communities order by name_en');

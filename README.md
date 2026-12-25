@@ -18,6 +18,12 @@ Without Docker (Node 22.18+ and PostgreSQL 16):
 
 Open http://localhost:3000. Demo accounts: `buyer@example.com`, `broker@example.com`, `admin@example.com`, all with your `DEMO_PASSWORD`.
 
+## Property listings
+
+Dashboard, Manage listings: add, edit, hide, mark as sold or show again, with several photos and a chosen main one. An administrator's listing goes live on saving. A broker's new listing, or a change to its permit or ownership details, is reviewed first. The WhatsApp button uses the number under Company.
+
+    python3 tests/listings.py http://localhost:3300    # after tests/pilot.py, on the same server
+
 ## Real pilot
 
 One marketer brings clients, one licensed brokerage closes. With `DEMO_MODE=false` on an empty database there are no demo listings or accounts.
@@ -27,7 +33,7 @@ One marketer brings clients, one licensed brokerage closes. With `DEMO_MODE=fals
 3. Open an account for the broker.
 4. Use `/ar/start?ref=NAME` as the advert link, with a new NAME for each advert.
 
-`TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are optional and send the broker an alert with no client details. Uploaded files are not kept between deployments in this setup.
+`TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are optional and send the broker an alert with no client details. Photos are kept on a small paid disk.
 
     python3 tests/pilot.py http://localhost:3300    # server on an empty database, with ADMIN_* set
 

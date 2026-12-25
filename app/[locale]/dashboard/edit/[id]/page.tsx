@@ -1,0 +1,8 @@
+import { notFound } from 'next/navigation'; import { ListingForm } from '@/components/ListingForm'; import { Field, Select } from '@/components/ui'; import { setCheck } from '@/lib/actions'; import { requireUser } from '@/lib/auth'; import { getChecks, getListing } from '@/lib/listings'; import { tr, type Locale } from '@/lib/i18n';
+export default async function Edit({ params }: { params: Promise<{ locale: Locale; id: string }> }) {
+  const { locale: l, id } = await params, t = tr(l), u = await requireUser(l, ['broker', 'admin']), x = /^\d{1,9}$/.test(id) ? await getListing(Number(id)) : undefined, admin = u.role === 'admin';
+  if (!x || (!admin && x.agency_id !== u.agency_id)) notFound();
+  const checks = admin ? await getChecks(x.id) : [];
+  return <div className="wrap page"><h1>{t('editListing')}</h1><ListingForm l={l} x={x} admin={admin} />
+    {admin && <section className="panel checks-edit"><h2>{t('checks')}</h2><p className="muted small">{t('officialNote')}</p>{checks.map(v => <form key={v.facet} action={setCheck} className="checkrow"><input type="hidden" name="locale" value={l} /><input type="hidden" name="listing" value={x.id} /><input type="hidden" name="facet" value={v.facet} /><b>{t(v.facet)}</b><Select key={v.status} label={t('statusCol')} name="status" value={v.status} options={['official', 'documents_reviewed', 'seller_provided', 'pending'].map(k => [k, t(k)])} /><Field label={t('sourceChecked')} name="source" defaultValue={v.source ?? ''} /><Field label={t('evidence')} name="evidence" defaultValue={v.evidence_ref ?? ''} /><button className="btn ghost">{t('update')}</button></form>)}</section>}</div>;
+}

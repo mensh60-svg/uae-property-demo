@@ -18,7 +18,7 @@ for (const x of C) com.push({ id: (await c.query('insert into communities(emirat
 const ag = [];
 for (const [en, ar, lic, e] of [['Demo Agency One','وكالة تجريبية ١','DEMO-1001','dubai'],['Demo Agency Two','وكالة تجريبية ٢','DEMO-1002','abu-dhabi'],['Demo Agency Three','وكالة تجريبية ٣','DEMO-1003','ras-al-khaimah']])
   ag.push((await c.query('insert into agencies(name_en,name_ar,licence_no,emirate,is_demo) values ($1,$2,$3,$4,true) returning id', [en, ar, lic, e])).rows[0].id);
-await c.query("update agencies set is_pilot=true, whatsapp='+971500000000', campaign_permit_no='DEMO-CAMPAIGN', campaign_permit_expires_on=current_date+90 where id=$1", [ag[0]]);
+await c.query("update agencies set is_pilot=true, campaign_permit_no='DEMO-CAMPAIGN', campaign_permit_expires_on=current_date+90 where id=$1", [ag[0]]);
 const dv = [];
 for (const [en, ar] of [['Demo Developer A','مطور تجريبي أ'],['Demo Developer B','مطور تجريبي ب'],['Demo Developer C','مطور تجريبي ج']])
   dv.push((await c.query('insert into developers(name_en,name_ar,is_demo) values ($1,$2,true) returning id', [en, ar])).rows[0].id);
@@ -32,6 +32,7 @@ const adj = [['Corner','بموقع زاوية'],['Garden-facing','بإطلالة
 const AR_MIX = ['apartment','apartment','apartment','villa','townhouse','penthouse','office'];
 let n = 0;
 for (const m of com) {
+  if (!m.ppsf) continue;
   const count = m.e === 'dubai' ? 8 : 5;
   for (let i = 0; i < count; i++) {
     n++;

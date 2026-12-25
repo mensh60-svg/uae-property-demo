@@ -7,7 +7,7 @@ import { audit, one, q, tx } from './db';
 import { checkPassword, currentUser, endSession, hashPassword, limited, requireUser, startSession } from './auth';
 import { clean } from './finance';
 import { publicationBlockers, type EmirateRule } from './rules';
-import { MAX, sniff, store } from './files';
+import { drop, MAX, sniff, store } from './files';
 import { isLocale, type Locale } from './i18n';
 import { TENURES, TYPES } from './listings';
 import { BANDS, FUNDS, TIMES, canCollect, grade, phone as toPhone } from './leads';
@@ -152,39 +152,66 @@ async function blockersFor(x: { id?: number; community_id: number; agency_id: nu
     from listings l join communities c on c.id=l.community_id where c.emirate=$1 and lower(l.property_ref)=lower($2) and l.status in ('live','in_review') and l.id<>$4`, [rule.code, x.property_ref, x.agency_id, x.id ?? 0]))!;
   return publicationBlockers(rule, { ...x, otherAgenciesOnProperty: o.others, duplicateInAgency: o.mine });
 }
-export async function submitListing(_prev: string, f: FormData): Promise<string> {
-  const l = loc(f), u = await requireUser(l, ['broker']);
+/** Adds a listing, or edits the one named in the form. An administrator publishes directly; a broker's new listing is reviewed. */
+export async function saveListing(_prev: string, f: FormData): Promise<string> {
+  const l = loc(f), u = await requireUser(l, ['broker', 'admin']), admin = u.role === 'admin', lid = id(f, 'listing');
+  const old = lid ? await one('select * from listings where id=$1 and ($2::int is null or agency_id=$2)', [lid, admin ? null : u.agency_id]) : undefined;
+  if (f.get('listing') && !old) return 'e_invalid';
+  const agency = old?.agency_id ?? (admin ? (await one('select id from agencies where is_pilot'))?.id : u.agency_id); if (!agency) return 'needCompany';
   const n = (k: string) => { const v = s(f, k); return v === '' ? null : Number(v); };
-  const v = { community: id(f, 'community'), purpose: s(f, 'purpose'), completion: s(f, 'completion'), type: s(f, 'type'), ten: s(f, 'title_en', 140), tar: s(f, 'title_ar', 140), ref: s(f, 'property_ref', 80), price: n('price'), size: n('size'), beds: n('beds'), baths: n('baths'), handover: s(f, 'handover'), tenure: s(f, 'tenure'), sc: n('service_charge'), rent: n('est_rent'), permit: s(f, 'permit_no', 60), pexp: s(f, 'permit_expires_on'), escrow: s(f, 'escrow_ref', 60) };
-  const nums = [v.price, v.size, v.beds, v.baths, v.sc, v.rent].every(x => x === null || (Number.isFinite(x) && x >= 0 && x < 1e10));
+  const v = { community: id(f, 'community'), purpose: s(f, 'purpose'), completion: s(f, 'completion'), type: s(f, 'type'), ten: s(f, 'title_en', 140), tar: s(f, 'title_ar', 140), ref: s(f, 'property_ref', 80), price: n('price'), size: n('size'), beds: n('beds'), baths: n('baths'), handover: s(f, 'handover'), tenure: s(f, 'tenure'), sc: n('service_charge'), rent: n('est_rent'), permit: s(f, 'permit_no', 60), pexp: s(f, 'permit_expires_on'), escrow: s(f, 'escrow_ref', 60), dev: s(f, 'developer', 120) };
+  const nums = [v.price, v.size, v.beds, v.baths, v.sc, v.rent].every(x => x === null || (Number.isFinite(x) && x >= 0 && x < 1e9));
   if (!v.community || !['sale', 'rent'].includes(v.purpose) || !['ready', 'offplan'].includes(v.completion) || !(TYPES as readonly string[]).includes(v.type) || !(TENURES as readonly string[]).includes(v.tenure) || !v.ten || !v.tar || !v.ref || !v.price || !v.size || !nums
-    || [v.beds, v.baths].some(x => x !== null && (!Number.isInteger(x) || x > 20)) || (v.handover && !isDate(v.handover)) || (v.pexp && !isDate(v.pexp)) || (v.completion === 'offplan' && !v.handover)) return 'e_invalid';
-  const cand = { community_id: v.community, agency_id: u.agency_id!, property_ref: v.ref, permit_no: orNull(v.permit), permit_expires_on: orNull(v.pexp), escrow_ref: orNull(v.escrow), completion: v.completion };
-  const blockers = await blockersFor(cand); if (!blockers) return 'e_invalid';
+    || [v.beds, v.baths].some(x => x !== null && (!Number.isInteger(x) || x > 20)) || (v.handover && !isDate(v.handover)) || (v.pexp && !isDate(v.pexp))) return 'e_invalid';
+  if (v.completion === 'offplan' && !v.handover) return 'e_handover';
+  const cand = { community_id: v.community, agency_id: agency, property_ref: v.ref, permit_no: orNull(v.permit), permit_expires_on: orNull(v.pexp), escrow_ref: orNull(v.escrow), completion: v.completion };
+  const blockers = await blockersFor({ ...cand, id: old?.id }); if (!blockers) return 'e_invalid';
   if (blockers.length) return blockers.join(',');
   const files: { uid: string; kind: 'photo' | 'document'; mime: string; name: string; b: Uint8Array }[] = [];
-  for (const kind of ['photo', 'document'] as const) for (const x of f.getAll(`${kind}s`).slice(0, 10)) {
+  for (const kind of ['photo', 'document'] as const) for (const x of f.getAll(`${kind}s`).slice(0, 20)) {
     if (!(x instanceof File) || !x.size) continue;
     const b = new Uint8Array(await x.arrayBuffer()), mime = sniff(b);
     if (!mime || b.length > MAX[kind] || (kind === 'photo' && mime === 'application/pdf')) return 'e_file';
     files.push({ uid: randomUUID(), kind, mime, name: x.name.slice(0, 120), b });
   }
+  // Changing what was verified cancels the verification, so an old check never vouches for new facts.
+  const legal = !old || Object.entries({ ...cand, tenure: v.tenure }).some(([k, x]) => k !== 'agency_id' && (old[k] ?? null) !== x);
+  const status = !old ? (admin ? 'live' : 'in_review') : !admin && (old.status === 'rejected' || (old.status === 'live' && legal)) ? 'in_review' : admin && ['in_review', 'rejected'].includes(old.status) ? 'live' : old.status;
+  const gone: string[] = [];
   await tx(async c => {
-    const r = await c.query(`insert into listings(agency_id,created_by,community_id,property_ref,status,purpose,completion,type,title_en,title_ar,description_en,description_ar,price_aed,bedrooms,bathrooms,size_sqft,furnished,handover,payment_plan,tenure,service_charge_aed,est_annual_rent_aed,permit_no,permit_expires_on,escrow_ref)
-      values ($1,$2,$3,$4,'in_review',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) returning id`,
-      [u.agency_id, u.id, v.community, v.ref, v.purpose, v.completion, v.type, v.ten, v.tar, s(f, 'desc_en', 4000), s(f, 'desc_ar', 4000), v.price, v.beds, v.baths, v.size, !!f.get('furnished'), orNull(v.handover), orNull(s(f, 'payment_plan', 60)), v.tenure, v.sc, v.purpose === 'sale' ? v.rent : null, cand.permit_no, cand.permit_expires_on, cand.escrow_ref]);
-    const lid = r.rows[0].id;
-    for (const facet of ['permit', 'broker_licence', 'ownership', ...(v.completion === 'offplan' ? ['escrow'] : [])])
-      await c.query("insert into verifications(listing_id,facet,status,expires_on) values ($1,$2,'seller_provided',$3)", [lid, facet, facet === 'permit' ? cand.permit_expires_on : null]);
-    for (const x of files) { await store(x.uid, x.b); await c.query('insert into files(id,listing_id,kind,mime,bytes,original_name) values ($1,$2,$3,$4,$5,$6)', [x.uid, lid, x.kind, x.mime, x.b.length, x.name]); }
-    await audit(u.id, 'listing.submit', 'listing', lid, null, c);
+    let dev: number | null = null;
+    if (v.dev) dev = (await c.query('select id from developers where lower(name_en)=lower($1) or lower(name_ar)=lower($1) limit 1', [v.dev])).rows[0]?.id ?? (await c.query('insert into developers(name_en,name_ar) values ($1,$1) returning id', [v.dev])).rows[0].id;
+    const cols = { community_id: v.community, developer_id: dev, property_ref: v.ref, status, purpose: v.purpose, completion: v.completion, type: v.type, title_en: v.ten, title_ar: v.tar, description_en: s(f, 'desc_en', 6000), description_ar: s(f, 'desc_ar', 6000), price_aed: v.price, bedrooms: v.beds, bathrooms: v.baths, size_sqft: v.size, furnished: !!f.get('furnished'), handover: orNull(v.handover), payment_plan: orNull(s(f, 'payment_plan', 300)), tenure: v.tenure, service_charge_aed: v.sc, est_annual_rent_aed: v.purpose === 'sale' ? v.rent : null, permit_no: cand.permit_no, permit_expires_on: cand.permit_expires_on, escrow_ref: cand.escrow_ref, reject_reason: status === 'rejected' ? old?.reject_reason : null };
+    const k = Object.keys(cols), a: unknown[] = Object.values(cols); let x = old?.id as number;
+    if (old) await c.query(`update listings set ${k.map((c2, i) => `${c2}=$${i + 1}`).join(',')} where id=$${k.length + 1}`, [...a, x]);
+    else x = (await c.query(`insert into listings(${k.join(',')},agency_id,created_by) values (${k.map((_, i) => `$${i + 1}`).join(',')},$${k.length + 1},$${k.length + 2}) returning id`, [...a, agency, u.id])).rows[0].id;
+    if (status === 'live') await c.query('update listings set published_at=coalesce(published_at,now()) where id=$1', [x]);
+    if (legal) {
+      await c.query('delete from verifications where listing_id=$1', [x]);
+      for (const facet of ['permit', 'broker_licence', 'ownership', ...(v.completion === 'offplan' ? ['escrow'] : [])]) await c.query("insert into verifications(listing_id,facet,status,expires_on) values ($1,$2,'seller_provided',$3)", [x, facet, facet === 'permit' ? cand.permit_expires_on : null]);
+    }
+    const uuid = (z: unknown) => /^[0-9a-f-]{36}$/.test(String(z)), rm = f.getAll('remove').map(String).filter(uuid), cover = String(f.get('cover') ?? '');
+    if (rm.length) gone.push(...(await c.query("delete from files where listing_id=$1 and kind='photo' and id=any($2::uuid[]) returning id", [x, rm])).rows.map(r => r.id as string));
+    if (uuid(cover)) await c.query("update files set sort=case when id=$2::uuid then 0 else greatest(sort,1) end where listing_id=$1 and kind='photo'", [x, cover]);
+    let at = (await c.query('select coalesce(max(sort),0)::int m from files where listing_id=$1', [x])).rows[0].m as number;
+    for (const y of files) { await store(y.uid, y.b); await c.query('insert into files(id,listing_id,kind,mime,bytes,original_name,sort) values ($1,$2,$3,$4,$5,$6,$7)', [y.uid, x, y.kind, y.mime, y.b.length, y.name, ++at]); }
+    await audit(u.id, old ? 'listing.edit' : 'listing.add', 'listing', x, old ? { price: [old.price_aed, v.price], legal } : null, c);
   });
-  redirect(`/${l}/dashboard?ok=submitted`);
+  for (const g of gone) await drop(g);
+  revalidatePath(`/${l}`, 'layout'); redirect(`/${l}/dashboard/listings?ok=${status === 'in_review' ? 'submitted' : 'saved'}`);
 }
-export async function archiveListing(f: FormData) {
-  const l = loc(f), u = await requireUser(l, ['broker']), lid = id(f, 'listing');
-  if ((await q("update listings set status='archived' where id=$1 and agency_id=$2 and status in ('live','in_review') returning 1", [lid, u.agency_id])).length) await audit(u.id, 'listing.archive', 'listing', lid);
-  revalidatePath(`/${l}`, 'layout');
+/** Sold and hidden listings leave the site at once and keep their inquiries and history. */
+export async function setListingState(f: FormData) {
+  const l = loc(f), u = await requireUser(l, ['broker', 'admin']), lid = id(f, 'listing'), to = s(f, 'to'), tab = s(f, 'tab', 20).replace(/\W/g, ''), back = `/${l}/dashboard/listings?s=${tab}`;
+  const x = await one('select * from listings where id=$1 and ($2::int is null or agency_id=$2)', [lid, u.role === 'admin' ? null : u.agency_id]);
+  if (!x || !['sold', 'hidden', 'live'].includes(to)) redirect(back);
+  if (to === 'live') {
+    if (!['hidden', 'sold', 'archived'].includes(x.status)) redirect(back);
+    const b = await blockersFor(x as any); if (!b || b.length) redirect(`${back}&e=${b?.join(',') || 'e_invalid'}`); // an expired permit cannot come back
+  } else if (!['live', 'in_review'].includes(x.status)) redirect(back);
+  const next = to === 'live' && !x.published_at && u.role !== 'admin' ? 'in_review' : to;
+  await tx(async c => { await c.query("update listings set status=$2::listing_status, published_at=case when $2='live' then coalesce(published_at,now()) else published_at end where id=$1", [lid, next]); await audit(u.id, `listing.${next}`, 'listing', lid, null, c); });
+  revalidatePath(`/${l}`, 'layout'); redirect(back);
 }
 export async function setCheck(f: FormData) {
   const l = loc(f), u = await requireUser(l, ['admin']), lid = id(f, 'listing'), facet = s(f, 'facet'), status = s(f, 'status'), src = s(f, 'source'), ref = s(f, 'evidence');

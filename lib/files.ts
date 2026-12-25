@@ -1,4 +1,4 @@
-import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 const DIR = path.resolve(/*turbopackIgnore: true*/ process.env.UPLOAD_DIR ?? './uploads');
 export const MAX = { photo: 5e6, document: 10e6 };
@@ -12,4 +12,5 @@ export function sniff(b: Uint8Array): string | null {
   return null;
 }
 export async function store(id: string, b: Uint8Array) { await mkdir(DIR, { recursive: true }); await writeFile(path.join(DIR, id), b, { mode: 0o600 }); }
+export const drop = (id: string) => rm(path.join(DIR, id), { force: true });
 export const load = (id: string) => readFile(path.join(DIR, id));

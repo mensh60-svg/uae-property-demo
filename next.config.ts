@@ -3,7 +3,7 @@ const config: NextConfig = {
   poweredByHeader: false,
   basePath: process.env.NEXT_PUBLIC_BASE_PATH || undefined,
   distDir: process.env.NEXT_PUBLIC_STATIC_DEMO === '1' ? '.next-static' : '.next',
-  experimental: { serverActions: { bodySizeLimit: '12mb',
+  experimental: { serverActions: { bodySizeLimit: '60mb',
     // Codespaces forwards the app through its own address; nothing extra is trusted elsewhere.
     allowedOrigins: process.env.CODESPACES ? ['localhost:3000', '*.app.github.dev'] : undefined } },
   async redirects() { return [{ source: '/', destination: '/en', permanent: false }]; },

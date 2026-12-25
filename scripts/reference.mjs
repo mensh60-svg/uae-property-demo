@@ -18,10 +18,24 @@ export const C = [
  ['umm-al-quwain','al-salamah','Al Salamah','السلمة',25.500,55.590,480],['umm-al-quwain','umm-al-quwain-marina','Umm Al Quwain Marina','مرسى أم القيوين',25.555,55.565,620],
  ['ras-al-khaimah','al-marjan-island','Al Marjan Island','جزيرة المرجان',25.670,55.745,1700],['ras-al-khaimah','al-hamra-village','Al Hamra Village','قرية الحمراء',25.695,55.785,980],
  ['fujairah','al-faseel','Al Faseel','الفصيل',25.150,56.350,550],['fujairah','dibba','Dibba','دبا',25.590,56.260,500],
+ // Added for brokers; the demo seed creates no listings here (no price level).
+ ['dubai','palm-jumeirah','Palm Jumeirah','نخلة جميرا',25.112,55.139],
+ ['dubai','jumeirah-lake-towers','Jumeirah Lake Towers','أبراج بحيرات جميرا',25.069,55.141],
+ ['dubai','jumeirah-beach-residence','Jumeirah Beach Residence','جميرا بيتش ريزيدنس',25.078,55.134],
+ ['dubai','dubai-creek-harbour','Dubai Creek Harbour','مرسى خور دبي',25.197,55.345],
+ ['dubai','mohammed-bin-rashid-city','Mohammed Bin Rashid City','مدينة محمد بن راشد',25.16,55.3],
+ ['dubai','arabian-ranches','Arabian Ranches','المرابع العربية',25.05,55.27],
+ ['dubai','damac-hills','DAMAC Hills','داماك هيلز',25.03,55.25],
+ ['dubai','dubai-south','Dubai South','دبي الجنوب',24.89,55.16],
+ ['dubai','al-furjan','Al Furjan','الفرجان',25.026,55.148],
+ ['dubai','dubai-silicon-oasis','Dubai Silicon Oasis','واحة دبي للسيليكون',25.12,55.38],
+ ['dubai','difc','DIFC','مركز دبي المالي العالمي',25.212,55.28],
+ ['dubai','city-walk','City Walk','سيتي ووك',25.207,55.262],
+ ['dubai','town-square','Town Square','تاون سكوير',25.003,55.29],
 ];
 export async function insertEmirates(c) {
   for (const e of E) await c.query('insert into emirates(code,name_en,name_ar,authority_en,authority_ar,authority_url,permit_name,permit_required,escrow_required_offplan,max_brokers_per_property,foreign_tenure_en,foreign_tenure_ar) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)', e);
 }
 export async function insertCommunities(c) {
-  for (const x of C) await c.query('insert into communities(emirate,slug,name_en,name_ar,lat,lng) values ($1,$2,$3,$4,$5,$6)', x.slice(0, 6));
+  for (const x of C) await c.query('insert into communities(emirate,slug,name_en,name_ar,lat,lng) values ($1,$2,$3,$4,$5,$6) on conflict (slug) do nothing', x.slice(0, 6));
 }
